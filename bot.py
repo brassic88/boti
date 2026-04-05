@@ -79,9 +79,23 @@ async def vt(c):
         await c.message.answer(f"📍 [{t[1]}] {t[2]}\n🗓 {t[3]} в {t[4]}", reply_markup=kb.delete_task_kb(t[0]))
 
 @router.callback_query(F.data.startswith("del_"))
-async def dt(c):
+async def dt(c: types.CallbackQuery):
+    # Удаляем задачу из базы
     database.delete_task(c.data.split("_")[1], c.from_user.id)
-    await c.message.delete(); await c.answer("Удалено")
+    await c.answer("Удалено")
+    
+    # Удаляем сообщение с самой задачей
+    await c.message.delete()
+    
+    # Проверяем, остались ли еще задачи у пользователя
+    database.cursor.execute("SELECT id FROM tasks WHERE user_id = ?", (c.from_user.id,))
+    remaining_tasks = database.cursor.fetchall()
+    
+    # Если задач больше нет, выводим сообщение с кнопкой возврата
+    if not remaining_tasks:
+        # Пытаемся найти и обновить заглавное сообщение "Твои задачи:"
+        # (Оно обычно находится выше удаленных сообщений)
+        await c.message.answer("Задач больше нет! 🎉", reply_markup=kb.main_menu())
 
 @router.callback_query(F.data == "add_task")
 async def at(c, state: FSMContext):
