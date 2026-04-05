@@ -85,80 +85,76 @@ async def dt(c):
 
 @router.callback_query(F.data == "add_task")
 async def at(c, state: FSMContext):
-    await c.message.edit_text("Категория:", reply_markup=kb.categories_kb()); await state.set_state(Form.add_t_cat)
+    await c.message.edit_text("Категория:", reply_markup=kb.categories_kb())
+    await state.set_state(Form.add_t_cat)
 
 @router.callback_query(F.data.startswith("cat_"), Form.add_t_cat)
-async def at_cat(c, state: FSMContext):
+async def at_cat_btn(c, state: FSMContext):
     cat = c.data.split("_")[1]
-    if cat == "custom": return await c.message.answer("Введи свою категорию:")
-    await state.update_data(cat=cat); await c.message.answer("Название задачи:"); await state.set_state(Form.add_t_title)
+    if cat == "custom":
+        await c.message.answer("Введи свою категорию:")
+        return
+    await state.update_data(cat=cat)
+    await c.message.answer("Название задачи:")
+    await state.set_state(Form.add_t_title)
+
+@router.message(Form.add_t_cat)
+async def at_cat_text(m, state: FSMContext):
+    await state.update_data(cat=m.text)
+    await m.answer("Название задачи:")
+    await state.set_state(Form.add_t_title)
 
 @router.message(Form.add_t_title)
 async def at_title(m, state: FSMContext):
-    await state.update_data(title=m.text); await m.answer("Выбери дату:", reply_markup=kb.calendar_kb("atd"))
+    await state.update_data(title=m.text)
+    await m.answer("Выбери дату:", reply_markup=kb.calendar_kb("atd"))
     await state.set_state(Form.add_t_date)
 
 @router.callback_query(F.data.startswith("atd_"), Form.add_t_date)
 async def at_date(c, state: FSMContext):
-    await state.update_data(date=c.data.split("_")[1]); await c.message.edit_text("Время:", reply_markup=kb.time_kb())
+    await state.update_data(date=c.data.split("_")[1])
+    await c.message.edit_text("Время:", reply_markup=kb.time_kb())
     await state.set_state(Form.add_t_time)
 
 @router.callback_query(F.data.startswith("time_"), Form.add_t_time)
-async def at_time(c, state: FSMContext):
+async def at_time_btn(c, state: FSMContext):
     t = c.data.split("_")[1]
-    if t == "custom": return await c.message.answer("Введи время (ЧЧ:ММ):")
+    if t == "custom":
+        await c.message.answer("Введи время (ЧЧ:ММ):")
+        return
     await finish(c.message, state, t, c.from_user.id)
 
 @router.message(Form.add_t_time)
-async def at_time_text(m, state: FSMContext): await finish(m, state, m.text, m.from_user.id)
+async def at_time_text(m, state: FSMContext):
+    await finish(m, state, m.text, m.from_user.id)
 
 async def finish(mo, state, t, uid):
     data = await state.get_data()
-    # Очищаем время от лишних пробелов, если вводили вручную
     t = t.strip()
+    if len(t) == 4 and ":" in t: t = "0" + t
     
-    # Исправляем формат, если пользователь ввел 9:00 вместо 09:00
-    if len(t) == 4 and ":" in t:
-        t = "0" + t
-
     try:
-        # Пытаемся превратить дату и время в объект Python
         dt_val = datetime.strptime(f"{data['date']} {t}", "%Y-%m-%d %H:%M")
-        
-        # Проверка на прошлое время
         if dt_val < datetime.now():
-            text = "❌ Это время уже прошло! Выберите будущее."
-            if isinstance(mo, types.Message):
-                return await mo.answer(text)
-            else:
-                return await mo.edit_text(text, reply_markup=kb.main_menu())
-
-        # Если всё ок — пишем в базу
-        database.add_task(uid, data['cat'], data['title'], data['date'], t)
+            text = "❌ Это время уже прошло!"
+            return await (mo.answer(text) if isinstance(mo, types.Message) else mo.edit_text(text, reply_markup=kb.main_menu()))
         
-        # Ставим напоминание за 1 час (если до него еще есть время)
+        database.add_task(uid, data['cat'], data['title'], data['date'], t)
         run_dt = dt_val - timedelta(hours=1)
         if run_dt > datetime.now():
             scheduler.add_job(remind, 'date', run_date=run_dt, args=[uid, data['title']])
         
-        res = f"✅ Сохранено: {data['title']}\n📅 {data['date']} в {t}"
-        if isinstance(mo, types.Message):
-            await mo.answer(res, reply_markup=kb.main_menu())
-        else:
-            await mo.edit_text(res, reply_markup=kb.main_menu())
-        
+        res = f"✅ Сохранено: {data['title']} на {t}"
+        await (mo.answer(res, reply_markup=kb.main_menu()) if isinstance(mo, types.Message) else mo.edit_text(res, reply_markup=kb.main_menu()))
         await state.clear()
-
-    except ValueError:
-        # Если пришло что-то совсем не похожее на время
-        text = "❌ Ошибка формата! Введите время как ЧЧ:ММ (например, 09:00 или 15:30)."
-        if isinstance(mo, types.Message):
-            await mo.answer(text)
-        else:
-            await mo.edit_text(text, reply_markup=kb.main_menu())
+    except Exception as e:
+        print(f"Error: {e}")
+        text = "❌ Ошибка формата! (нужно ЧЧ:ММ)"
+        await (mo.answer(text) if isinstance(mo, types.Message) else mo.edit_text(text, reply_markup=kb.main_menu()))
 
 async def main():
     dp.include_router(router); scheduler.start()
     await dp.start_polling(bot)
 
-if __name__ == "__main__": asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())
