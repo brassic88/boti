@@ -1,0 +1,1 @@
+BOT_TOKEN = "8771218529:AAFISXIg0Ae5RnRXqw6Vn0R2h9Z6mpUlTSQ"  # Получи у @BotFather
