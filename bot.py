@@ -114,16 +114,48 @@ async def at_time_text(m, state: FSMContext): await finish(m, state, m.text, m.f
 
 async def finish(mo, state, t, uid):
     data = await state.get_data()
+    # Очищаем время от лишних пробелов, если вводили вручную
+    t = t.strip()
+    
+    # Исправляем формат, если пользователь ввел 9:00 вместо 09:00
+    if len(t) == 4 and ":" in t:
+        t = "0" + t
+
     try:
+        # Пытаемся превратить дату и время в объект Python
         dt_val = datetime.strptime(f"{data['date']} {t}", "%Y-%m-%d %H:%M")
-        if dt_val < datetime.now(): return await (mo.answer if isinstance(mo, types.Message) else mo.edit_text)("❌ Это время уже прошло!")
+        
+        # Проверка на прошлое время
+        if dt_val < datetime.now():
+            text = "❌ Это время уже прошло! Выберите будущее."
+            if isinstance(mo, types.Message):
+                return await mo.answer(text)
+            else:
+                return await mo.edit_text(text, reply_markup=kb.main_menu())
+
+        # Если всё ок — пишем в базу
         database.add_task(uid, data['cat'], data['title'], data['date'], t)
+        
+        # Ставим напоминание за 1 час (если до него еще есть время)
         run_dt = dt_val - timedelta(hours=1)
-        if run_dt > datetime.now(): scheduler.add_job(remind, 'date', run_date=run_dt, args=[uid, data['title']])
-        res = f"✅ Сохранено: {data['title']} на {t}"
-        await (mo.answer if isinstance(mo, types.Message) else mo.edit_text)(res, reply_markup=kb.main_menu())
+        if run_dt > datetime.now():
+            scheduler.add_job(remind, 'date', run_date=run_dt, args=[uid, data['title']])
+        
+        res = f"✅ Сохранено: {data['title']}\n📅 {data['date']} в {t}"
+        if isinstance(mo, types.Message):
+            await mo.answer(res, reply_markup=kb.main_menu())
+        else:
+            await mo.edit_text(res, reply_markup=kb.main_menu())
+        
         await state.clear()
-    except: await (mo.answer if isinstance(mo, types.Message) else mo.edit_text)("❌ Ошибка формата!")
+
+    except ValueError:
+        # Если пришло что-то совсем не похожее на время
+        text = "❌ Ошибка формата! Введите время как ЧЧ:ММ (например, 09:00 или 15:30)."
+        if isinstance(mo, types.Message):
+            await mo.answer(text)
+        else:
+            await mo.edit_text(text, reply_markup=kb.main_menu())
 
 async def main():
     dp.include_router(router); scheduler.start()
